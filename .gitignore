@@ -39,3 +39,6 @@ progress/
 
 vendor_specific_agent_frameworks/
 
+
+# Written by the editable install of course_setup.py (uv sync, pip install -e .)
+*.egg-info/

@@ -16,6 +16,8 @@ required line, you are ready for Lab 01.
 - How to open a notebook in VS Code (or JupyterLab) on the repository's own environment, the `.venv` kernel.
 - Where the model settings live (`models.env`) and where your key lives (`.env`), and how to change the model in one
   line.
+- How the labs read those settings: the long config cell in this lab, and the one-line import from `course_setup.py`
+  that the later labs open with.
 - Which labs need their own environment, and how to create one; which optional tools and keys exist, and which lab
   uses each.
 - How to read the notebook's summary and fix a failed line from the troubleshooting tables.
@@ -65,8 +67,9 @@ uv sync --python 3.13
 ```
 
 This reads `pyproject.toml` and `uv.lock`, downloads Python 3.13 if the VM does not have it, and installs every pinned
-package (JupyterLab and the notebook kernel included) into `.venv`. Run it again whenever `uv.lock` changes after a
-`git pull`.
+package (JupyterLab and the notebook kernel included) into `.venv`. It also installs the repository's own project,
+which is one file, `course_setup.py`: the later labs import their settings from it. Run `uv sync` again whenever
+`uv.lock` or `pyproject.toml` changes after a `git pull`.
 
 **5. Install the VS Code extensions** **Python** and **Jupyter** (both by Microsoft) from the Extensions panel, if they
 are not there yet.
@@ -90,8 +93,8 @@ Code.
 
 1. On the repository's GitHub page, click **Code**, open the **Codespaces** tab and click **Create codespace on main**.
    The repository is already cloned there, and the terminal opens in its folder.
-2. Follow route A from step 3: install `uv`, run `uv sync --python 3.13`, and, if you want Graphviz, the two `apt`
-   lines.
+2. Follow route A from step 3: install `uv`, run `uv sync --python 3.13` (which also installs `course_setup.py`),
+   and, if you want Graphviz, the two `apt` lines.
 3. Add your key as in [Add your key](#add-your-key-and-choose-the-model). In a codespace you can instead store it as a
    [Codespaces secret](https://docs.github.com/en/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
    named `OPENAI_API_KEY` (your GitHub **Settings → Codespaces → Secrets**, with access to this repository). GitHub puts
@@ -132,6 +135,8 @@ pull` fetches them.
 uv sync --python 3.13
 ```
 
+As in route A, this also installs `course_setup.py`, the file the later labs import their settings from.
+
 **4.** Add your key, then open the notebook on the `.venv` kernel in VS Code (with the Python and Jupyter extensions),
 or start JupyterLab from the repository folder:
 
@@ -162,6 +167,7 @@ macOS or Linux:
 python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install -e .
 ```
 
 Windows (PowerShell):
@@ -170,9 +176,13 @@ Windows (PowerShell):
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e .
 ```
 
-`requirements.txt` holds the same pins as `uv.lock`, JupyterLab and the notebook kernel included. Your prompt shows
+`requirements.txt` holds the same pins as `uv.lock`, JupyterLab and the notebook kernel included. `pip install -e .`
+installs the repository's own project, which is one file, `course_setup.py`: the later labs import their settings
+from it. `-e` (editable) makes `.venv` use the file in the repository folder instead of a copy, so a `git pull` that
+changes it needs no new install. Your prompt shows
 `(.venv)` while the environment is active; activate it again in every new terminal.
 
 **4.** Add your key, then open the notebook on the `.venv` kernel in VS Code, or run `jupyter lab` from the repository
@@ -269,9 +279,11 @@ Every core lab runs without them, and the notebook only says whether each is set
 
 ## What the notebook checks
 
-**Part A: Read the settings every lab starts from.** The config cell every lab opens with: it finds the repository
-folder by `models.env`, reads the settings and finds your key without printing it. Then it prints every setting it
-read, with what each one is for.
+**Part A: Read the settings every lab starts from.** The config cell: it finds the repository folder by `models.env`,
+reads the settings and finds your key without printing it. Then it prints every setting it read, with what each one
+is for. Last, it imports the same two values with `from course_setup import MODEL, EFFORT`, the line the later labs
+open with, checks that they match, then prints `course_setup.py`. A note under it lists the three ways the file differs from
+the config cell.
 
 **Part B: Check the notebook's Python and the pinned packages.** Which Python runs the notebook (a pass is the
 repository's `.venv`), its version against the range in `pyproject.toml`, and every pin against what that Python has
@@ -294,12 +306,12 @@ and the three optional keys, each reported as present or optional.
 
 | After | You should see |
 |---|---|
-| Part A | `key found: yes`, with the model and reasoning effort from `models.env`; twelve settings, `MODEL_DEFAULT` first |
+| Part A | `key found: yes`, with the model and reasoning effort from `models.env`; twelve settings, `MODEL_DEFAULT` first; `same as the config cell: True` |
 | Part B | `kernel: .venv/bin/python \| the repository's .venv` (Windows: `.venv\Scripts\python.exe`); a Python inside `>=3.11,<3.15`; `23 pinned packages, 0 different` |
 | Part C | a short greeting (ours: `Hello, welcome to our class today!`), the model that answered, and its tokens (ours: 16 in, 11 out) |
 | Part D | `59 customers, 412 invoices`; `36 files, 20 policies, 16 tickets`; the governance guide `found` |
 | Part E | a line per tool, environment and key: present, or optional and not set up |
-| The last cell | ✅ on all seven required lines |
+| The last cell | ✅ on all eight required lines |
 
 ## About the saved outputs
 
@@ -321,6 +333,7 @@ the optional tools. Each message is shown as the error prints it, with `...` whe
 | Part B: `kernel: .../08_Google_ADK/.venv/bin/python \| not the repository's .venv`, then most packages `missing` and `openai` at `2.54.0` | the kernel is not the `.venv` in the repository folder: another lab's own environment (here lab 08's), a system Python, or a conda environment or venv under another name | choose the `.venv` in the repository folder |
 | Config cell: `StopIteration` | the notebook is not inside the repository folder (copied, downloaded alone or opened from elsewhere) | open it from the cloned or unzipped repository, where `models.env` sits |
 | Config cell: `AssertionError: Put OPENAI_API_KEY in .env at the repository folder (copy .env.example).` | no `.env` beside `models.env` (or it was saved as `.env.txt`), or its key line is empty | copy `.env.example` to `.env` and paste the key; on Windows, turn on file name extensions to see the real name |
+| Part A, or the first cell of a later lab: `ModuleNotFoundError: No module named 'course_setup'` | the repository's own project is not installed in the kernel's `.venv`, for example when `.venv` was made before a `git pull` | run `uv sync --python 3.13` again in the repository folder (route D: `pip install -e .` with the environment active), then restart the kernel |
 | Part E: `failed to connect to the docker API at unix:///...; check if the path is correct and if the daemon is running` | Docker is installed but not running, or `DOCKER_HOST` points to a socket that does not exist | start Docker Desktop (Linux: `sudo systemctl start docker`), or unset a stale `DOCKER_HOST` |
 | Part E: `dot: not found`; lab 07: `ExecutableNotFound: failed to execute PosixPath('dot'), make sure the Graphviz executables are on your systems' PATH` | Graphviz is not installed, or not on the `PATH` the kernel sees | install it ([Optional tools](#optional-tools)), then restart the kernel |
 | Part E: `node v20.11.0 \| older than 22.19, which the MCP Inspector needs` | the installed Node.js is too old for lab 06's MCP Inspector | install a current Node.js ([Optional tools](#optional-tools)), then restart the kernel |

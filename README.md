@@ -17,6 +17,17 @@ Technical people who already write Python: developers, data scientists, technica
 agent experience. Many people who build agents have to explain them to a risk or compliance function, so the labs
 treat cost, permissions and failure as part of the lesson.
 
+If you do not write Python, start with the workbench below: it shows how an agent works by clicking, with no code.
+
+## No Python yet? Start with the workbench
+
+The [workbench](workbench/) is one page in your browser that shows the ideas of Labs 01, 02, 03 and 19: you click
+buttons instead of running code. One side shows what a person using the program sees; the other shows the exact list
+of messages sent to the model on each call, and what came back. Its four screens show that a model keeps nothing
+between calls, that a model only asks for a tool and our code runs it, the loop that turns those calls into an agent,
+and how a line planted in an email can steer that agent. Follow [the workbench guide](workbench/README.md): it names
+the part of Lab 00 you need, then gives the command that starts the page, `uv run python workbench/app.py`.
+
 ## The labs
 
 Start with Lab 00: it sets up the environment and checks that everything later labs need works.
@@ -94,6 +105,15 @@ NN_Topic/
 
 Single-notebook labs (`00`, `01`, `04`, `16`, `22`) hold one `NN_topic.ipynb` notebook and `solved/NN_topic_solution.ipynb`. Labs 11 and 23 are reading guides (`GUIDE.md` and `solved/NN_solution.md`).
 
+Beside the lab folders, the repository folder holds what every lab shares:
+
+```text
+course_setup.py               the settings the labs import: from course_setup import MODEL, EFFORT
+models.env                    the model names and prices
+.env                          your key (copied from .env.example, never committed)
+data/                         the shop's database and documents
+```
+
 Every notebook is saved with the outputs of a real run, so you can read a lab before you run it. The README of each
 lab names the model behind its saved outputs.
 
@@ -110,7 +130,8 @@ and ends with a notebook that checks everything in one run.
 - **Your own machine with `uv`:** clone the repository (or download the ZIP), install `uv`, run
   `uv sync --python 3.13`.
 - **Your own machine with `pip`** (where `uv` is blocked): Python 3.11 to 3.14, `python3.13 -m venv .venv`, activate
-  it, `pip install -r requirements.txt`.
+  it, `pip install -r requirements.txt`, then `pip install -e .` (it installs `course_setup.py`, the file the labs
+  import their settings from).
 
 Then copy `.env.example` to `.env` and paste your `OPENAI_API_KEY` into it. Model names and prices live in
 `models.env`: change `MODEL_DEFAULT` there to switch every lab, or set it in `.env` for your machine only. A model
@@ -118,6 +139,10 @@ without a reasoning setting (such as `gpt-4o-mini`) also needs `REASONING_EFFORT
 empty value in `.env` does not replace a setting. Open a
 notebook in VS Code and choose the repository's `.venv` as the kernel (or run `uv run jupyter lab`). Notebooks never
 install packages, and never print the key.
+
+If a notebook's first cell stops with `ModuleNotFoundError: No module named 'course_setup'` (for example after a
+`git pull` on a `.venv` made earlier), run `uv sync --python 3.13` again in the repository folder (pip route:
+`pip install -e .`), then restart the kernel.
 
 Labs 08, B4 and B5 have their own environment: run `uv sync --python 3.13` inside the lab folder and choose that folder's
 `.venv`. Graphviz (the drawings in labs 07 and 18), Docker (the optional last part of lab 17), Node.js 22.19 or newer (lab 06's MCP Inspector), a
