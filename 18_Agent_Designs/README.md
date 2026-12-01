@@ -18,7 +18,8 @@ commands with no model.
 **Notebook 2** takes the designs to the Chinook music shop's support desk. A rep asks for five customers' totals. One
 agent answers it; so do five sub-agents, one per customer, whose five lines go to an agent that writes the answer, and
 we print that agent's whole input. A form's labelled requests are answered by code with no model call, and a wrong
-label gets a correct sentence that answers the wrong question. The notebook ends with the four reasons to add a second
+label gets a correct sentence that answers the wrong question. Then a decision model reads the rep's text and picks the
+label, and our code sends the request to the agent when the model's confidence is below a threshold. The notebook ends with the four reasons to add a second
 agent, each beside what the lab measured.
 
 ## What you will learn
@@ -32,6 +33,8 @@ agent, each beside what the lab measured.
   drawings, and say who decides the next step in each.
 - How to answer labelled requests in code with no model call, send the rest to an agent, and see what a wrong label
   does.
+- How to let a decision model read the text and pick the label, with a threshold below which the agent answers, and
+  why the labels' descriptions are part of the router.
 - How to decide whether a second agent is worth it with four reasons: different permissions, a smaller context,
   parallel work, and another team or model.
 
@@ -59,8 +62,9 @@ the five right totals.
 answering request read.
 **Part C: Split the lookups across five sub-agents and print what the answering agent reads.** One worker, five
 workers at the same time, the main agent's whole input, and what the split cost.
-**Part D: Answer the form's labelled requests in code and send the rest to the agent.** The form, a handler per
-label, the router, and a mislabelled request.
+**Part D: Answer a form's requests in code, and let a decision model read the text.** The form, a handler per
+label, the router, and a mislabelled request; then a decision model that reads the rep's text and picks the label, and a
+threshold below which the request goes to the agent.
 **Part E: Decide when a second agent is worth its cost.** The four reasons, each beside what the lab showed.
 **Challenge.** Ten customers instead of five, and a new label on the form.
 
@@ -84,17 +88,18 @@ A2A specification requires.
 | Notebook 2, Part A | Helena Holý \$49.62 (the most), Puja Srivastava \$36.64, Richard Cunningham \$47.62, Luis Rojas \$46.62, Manoj Pareek \$38.62 |
 | Notebook 2, Part B | all five totals and Helena named; 3 requests (five `find_customer` in one reply, five `get_invoices` in the next, then the answer); the answering request read ten calls and ten results (ours: 756 input tokens) |
 | Notebook 2, Part C | one worker: one line, 3 requests; five lines with the right totals; the main agent's whole input is the request and five lines (ours: 125 tokens); the split took 16 requests and 3,364 input tokens against one agent's 3 and 1,472 |
-| Notebook 2, Part D | three labelled requests answered with 0 model requests; the open request sent to the agent (\$12.98 more, 3 requests); the mislabelled request answered with Helena's rep, Steve Johnson, with 0 requests |
+| Notebook 2, Part D | three labelled requests answered with 0 model requests; the open request sent to the agent (\$12.98 more, 4 requests); the mislabelled request answered with Helena's rep, Steve Johnson, with 0 requests; the decision model reads the mislabelled text as `invoices` (ours: confidence 0.77) and the router answers with Helena's 7 invoices and \$49.62, with 0 agent requests; "Helena Holý's account, please" below the threshold (ours: 0.44) and sent to the agent; the refund request read as `open` (0.87) with the label descriptions and as `invoices` (0.87) without them |
 | Notebook 2, Part E | each of the four reasons matched to the part that showed it, or marked as not run |
 | Going further | every design passed its check in 5 of 5 runs, at almost fixed counts; a shared connection gets some of 1,000 lookups wrong (ours: 112) and a connection per lookup none; an agent card with no required field missing |
-| Challenges | notebook 1: the chooser asks for five readers in one reply, 12 requests, and its answering request falls between the other two designs (ours: 861 tokens); the chooser cannot say which book has recipes, and the one agent names *Salt and Saffron*. Notebook 2: at ten customers one agent's answering request grows by about 100 tokens per customer (ours: 1,287) and the main agent's by about 17 (208); `country` answered by code, `refund` sent to the agent |
+| Challenges | notebook 1: the chooser asks for five readers in one reply, 12 requests, and its answering request falls between the other two designs (ours: 861 tokens); the chooser cannot say which book has recipes, and the one agent names *Salt and Saffron*. Notebook 2: at ten customers one agent's answering request grows by about 100 tokens per customer (ours: 1,287) and the main agent's by about 17 (208); `country` answered by code, `refund` sent to the agent; with a `refund` label the decision model picks it (ours: 0.85), and the request still goes to the agent |
 
 **About the saved outputs.** They come from `gpt-6-luna` at reasoning effort `none`, the model `models.env` names.
 The model writes its replies on every run, so wording and token counts can change on yours; check the books, the
 totals and the counts of requests, not the words. Over five runs of each design (the extra notebook), every design
 passed its check every time, the one-agent counts did not change at all, and the readers' lines moved the chooser's
 input by a few tokens (322 to 353). The split's request counts (11 and 16) did not vary over the runs either, and the
-hybrid's labelled answers make no model call at all.
+hybrid's labelled answers make no model call at all. The open request in Part D took 3 or 4 requests depending on the
+run. The decision model's labels and confidences did not change between runs.
 
 ## Before you start
 
@@ -109,7 +114,8 @@ hybrid's labelled answers make no model call at all.
 - **Data:** notebook 1 reads the five blurbs in `book_club/` (made-up books, written for this lab); notebook 2 reads
   `data/chinook.db`, the Chinook sample music shop, read-only. Nothing is written to disk.
 - **Cost:** about 40 model requests for the two notebooks and about 160 for the extra, each of a few hundred to a few
-  thousand tokens: well under one US cent in all at the prices in `models.env`.
+  thousand tokens, plus ten decision calls of under 200 input tokens each: well under one US cent in all at the prices
+  in `models.env`.
 
 ## Folder contents
 
@@ -135,6 +141,8 @@ hybrid's labelled answers make no model call at all.
 - [OpenAI Agents SDK: tracing](https://openai.github.io/openai-agents-python/tracing/) and
   [agent visualization](https://openai.github.io/openai-agents-python/visualization/): `trace()` and `draw_graph`
 - [A2A specification](https://a2a-protocol.org/latest/specification/): the agent card and how agents find each other
+- [OpenAI: decisions](https://developers.openai.com/api/docs/guides/decisions): `choice` questions, choice
+  descriptions, confidence, and setting thresholds from labelled examples
 - [Python `asyncio`: coroutines and tasks](https://docs.python.org/3/library/asyncio-task.html): `await`, `gather`
   and `to_thread`
 - [Python `sqlite3`](https://docs.python.org/3/library/sqlite3.html): connections and threads
