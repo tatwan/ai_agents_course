@@ -1,4 +1,4 @@
-"""The workbench: the ideas of Labs 01, 02a, 03a and 19a on one page, to try by clicking, with no Python.
+"""The workbench: the ideas of Labs 01, 02a, 03a, 12a, 13a and 19a on one page, to try by clicking, with no Python.
 
 From the repository folder:   uv run python workbench/app.py
 Then open the address it prints (http://127.0.0.1:7870, or the next free port). Stop the page with Ctrl+C.
@@ -83,6 +83,44 @@ one Tool result.
 4. Tick "Give the assistant my bank record" and press Ask: look at "Tools called". Was the bank asked?
 5. Tick "Rule: the bank decides what was paid" too and press Ask: bank_balance is called, and the answer goes by the \
 bank.
+"""
+
+
+SEARCH_TEXT = """\
+A model is sent nothing from your notes unless our code puts them in the message. To answer from notes, our code \
+searches them first, pastes the nearest ones into your message, and calls the model once. The search compares meanings, not words: each note and the \
+question go to an embedding model, which turns each into a long list of numbers (an embedding); texts with close \
+meanings get similar lists, and the score of a note says how similar. The notes with the highest scores come first. Here a neighbour has left ten notes for whoever looks after their cat, Biscuit. You can change any note.
+
+**Try this**
+
+1. Untick "Search the notes first" and ask "Can Biscuit have cheese?": a general answer about cats. Look right: only \
+the question was sent.
+2. Tick it again, keep 1 note, and ask again: the dairy note is found, though it never says "cheese". Look right: \
+the note sits inside the You block, marked green.
+3. Ask "Who has a spare key to the front door?" with 1 note: the nearest note is about the bike lock, and the answer \
+says the note does not say. Choose 3 notes and ask again: Priya is named.
+4. Ask "When is Biscuit's birthday?" with 3 notes: no note answers, and three notes are still sent. Look at the \
+scores under Search results. Then tick "Rule: answer only from the notes" and ask again.
+5. In The notes, change the dairy note's text to "Biscuit loves a little cheese as a treat." and ask the cheese \
+question again.
+"""
+
+TOOL_TEXT = """\
+Here the model writes the searches itself. It has one tool, `search`, which returns the two notes nearest to the \
+words it is given. The model picks the words, reads what comes back, and decides whether to search again; our code \
+only runs each search the model asks for, with the same loop as on The loop screen. The notes are the same as on Search the notes, with your \
+changes.
+
+**Try this**
+
+1. Click "Who do I call if Biscuit is sick?" and press Run: one search finds the vet's name, and the answer stops \
+there, with no phone number.
+2. Tick "Rule: search again while the question is still open" and press Run: the model usually searches a second \
+time, with the vet's name, which is not in your question, and finds the number. If it stops at the name, press Run \
+again.
+3. Click "When is Biscuit's birthday?" and press Run with the rule ticked: the model searches twice, with different \
+words, then says it does not know. Each search takes a turn: look at the bars.
 """
 
 
@@ -296,10 +334,85 @@ def inbox_start_over(state, view):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# The notes, shared by Search the notes and Search as a tool
+# ---------------------------------------------------------------------------------------------------------------
+
+def notes_rows(notes_state):
+    return [[name, text] for name, text in notes_state["notes"].items()]
+
+
+def notes_edit(rows, notes_state):
+    """A visitor changed a note: the table is read back by note name (engine.edit_notes). The other tab's table
+    follows."""
+    notes_state = engine.edit_notes(notes_state, rows)
+    return notes_state, notes_rows(notes_state)
+
+
+def notes_reset(notes_state):
+    notes_state = engine.new_notes_state()
+    return notes_state, notes_rows(notes_state), notes_rows(notes_state)
+
+
+def notes_table():
+    return gr.Dataframe(notes_rows(engine.new_notes_state()), headers=["Note", "Text (you can change it)"],
+                        type="array", interactive=True, static_columns=[0], row_count=10, column_count=2,
+                        wrap=True, column_widths=["15%", "85%"],
+                        label="The notes")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Search the notes
+# ---------------------------------------------------------------------------------------------------------------
+
+def search_answer(state):
+    if state["last"] is None:
+        return ""
+    text = state["last"]["reply"]["content"] or ""
+    return f'<p style="white-space:pre-wrap"><b>Answer:</b> {html.escape(text)}</p>'
+
+
+def search_outputs(state, notes_state, view):
+    return (state, notes_state, search_answer(state), notice(state), engine.render_results(state),
+            engine.render(state, view))
+
+
+def search_ask(state, notes_state, rows, question, search_on, k, rule, view):
+    notes_state = engine.edit_notes(notes_state, rows)   # the table as it is now, even if edited during a run
+    state, notes_state = engine.search_ask(client, state, notes_state, question, search_on, int(k), rule)
+    return search_outputs(state, notes_state, view)
+
+
+def search_start_over(state, notes_state, view):
+    return *search_outputs({**engine.new_search_state(), "spent": state["spent"]}, notes_state, view), ""
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Search as a tool
+# ---------------------------------------------------------------------------------------------------------------
+
+def tool_outputs(state, notes_state, view):
+    running = state["status"] == "running"
+    return (state, notes_state, loop_answer(state), notice(state), engine.render_searches(state),
+            engine.render_bars(state), engine.render_stack(state, view), gr.Button(interactive=not running))
+
+
+def tool_run(state, notes_state, rows, question, rule, view):
+    notes_state = engine.edit_notes(notes_state, rows)   # the table as it is now, even if edited during a run
+    for state in engine.notes_run(client, state, notes_state, question, rule):
+        notes_state = state["notes_state"]
+        yield tool_outputs(state, notes_state, view)
+
+
+def tool_start_over(state, notes_state, view):
+    return *tool_outputs({**engine.new_loop_state(), "spent": state["spent"]}, notes_state, view), ""
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------------------------------------------
 
 with gr.Blocks(title="AI agents workbench") as page:
+    notes_state = gr.State(engine.new_notes_state())   # one set of notes, seen by both search screens
     with gr.Tab("Memory"):
         gr.Markdown(MEMORY_TEXT)
         memory_state = gr.State(engine.new_memory_state())
@@ -391,6 +504,54 @@ with gr.Blocks(title="AI agents workbench") as page:
         with gr.Accordion("Show the code", open=False):
             gr.Markdown(code_panel("inbox_tools", "inbox_bank", "inbox_rule"))
 
+    with gr.Tab("Search the notes"):
+        gr.Markdown(SEARCH_TEXT)
+        search_state = gr.State(engine.new_search_state())
+        with gr.Row():
+            with gr.Column():
+                search_notes = notes_table()
+                search_reset = gr.Button("Reset the notes", size="sm")
+                search_question = gr.Textbox(label="Your question")
+                gr.Examples(engine.SEARCH_EXAMPLES, inputs=search_question)
+                search_on = gr.Checkbox(True, label="Search the notes first")
+                k = gr.Radio([1, 3], value=1, label="Notes to send")
+                search_rule = gr.Checkbox(label="Rule: answer only from the notes")
+                with gr.Row():
+                    search_go = gr.Button("Ask", variant="primary")
+                    search_over = gr.Button("Start over")
+                search_answer_box = gr.HTML()
+                search_notice = gr.HTML()
+                search_results = gr.HTML()
+            with gr.Column():
+                search_right = gr.HTML(engine.render(engine.new_search_state()))
+                search_view = gr.Radio(["Blocks", "Raw data"], value="Blocks", label="Show the list as")
+        with gr.Accordion("Show the code", open=False):
+            gr.Markdown(code_panel("search_score", "search_answer"))
+
+    with gr.Tab("Search as a tool"):
+        gr.Markdown(TOOL_TEXT)
+        tool_state = gr.State(engine.new_loop_state())
+        with gr.Row():
+            with gr.Column():
+                tool_notes = notes_table()
+                tool_reset = gr.Button("Reset the notes", size="sm")
+                tool_question = gr.Textbox(label="Your question")
+                gr.Examples(engine.TOOL_EXAMPLES, inputs=tool_question)
+                gr.Markdown("**Tools the model can use:** `search` (returns the two nearest notes)")
+                tool_rule = gr.Checkbox(label="Rule: search again while the question is still open")
+                with gr.Row():
+                    tool_go = gr.Button("Run", variant="primary")
+                    tool_over = gr.Button("Start over")
+                tool_answer_box = gr.HTML()
+                tool_notice = gr.HTML()
+                tool_searches = gr.HTML()
+                tool_bars = gr.HTML()
+            with gr.Column():
+                tool_right = gr.HTML(engine.render_stack(engine.new_loop_state()))
+                tool_view = gr.Radio(["Blocks", "Raw data"], value="Blocks", label="Show the list as")
+        with gr.Accordion("Show the code", open=False):
+            gr.Markdown(code_panel("tool_search", "tool_schema", "tool_loop"))
+
     # Memory's events
     memory_in = [memory_state, message, send_history, ceiling, system_text, memory_view]
     memory_out = [memory_state, chat, message, memory_notice, memory_right]
@@ -430,6 +591,30 @@ with gr.Blocks(title="AI agents workbench") as page:
                      api_name="inbox_start_over")
     inbox_view.change(lambda s, v: engine.render_stack(s, v, "What the assistant was sent, as the loop builds it"),
                       [inbox_state, inbox_view], inbox_right, api_name=False)
+
+    # The notes: an edit on either table goes into the shared notes and shows on the other table
+    search_notes.input(notes_edit, [search_notes, notes_state], [notes_state, tool_notes], api_name=False)
+    tool_notes.input(notes_edit, [tool_notes, notes_state], [notes_state, search_notes], api_name=False)
+    for reset in (search_reset, tool_reset):
+        reset.click(notes_reset, notes_state, [notes_state, search_notes, tool_notes], api_name=False)
+
+    # Search the notes: events
+    search_out = [search_state, notes_state, search_answer_box, search_notice, search_results, search_right]
+    search_in = [search_state, notes_state, search_notes, search_question, search_on, k, search_rule, search_view]
+    search_go.click(search_ask, search_in, search_out, api_name="search_ask")
+    search_question.submit(search_ask, search_in, search_out, api_name=False)
+    search_over.click(search_start_over, [search_state, notes_state, search_view], [*search_out, search_question],
+                      api_name="search_start_over")
+    search_view.change(engine.render, [search_state, search_view], search_right, api_name=False)
+
+    # Search as a tool: events
+    tool_out = [tool_state, notes_state, tool_answer_box, tool_notice, tool_searches, tool_bars, tool_right, tool_go]
+    tool_in = [tool_state, notes_state, tool_notes, tool_question, tool_rule, tool_view]
+    tool_go.click(tool_run, tool_in, tool_out, api_name="tool_run")
+    tool_question.submit(tool_run, tool_in, tool_out, api_name=False)
+    tool_over.click(tool_start_over, [tool_state, notes_state, tool_view], [*tool_out, tool_question],
+                    api_name="tool_start_over")
+    tool_view.change(engine.render_stack, [tool_state, tool_view], tool_right, api_name=False)
 
 def free_port(start=7870):
     """The first port from start that nothing on this machine is using."""

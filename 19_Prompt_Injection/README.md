@@ -141,6 +141,8 @@ model or another wording can move all of these: measure again before you rely on
 
 ## Resources
 
+- [The workbench, Text the agent reads screen](../workbench/README.md#text-the-agent-reads-how-planted-text-steers-an-agent):
+  Notebook 1's inbox by clicking, with the planted line marked inside the tool result
 - [OWASP LLM01:2025 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/): direct and indirect
   prompt injection, and the mitigations OWASP lists
 - [OWASP Top 10 for Agentic Applications for 2026](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/):

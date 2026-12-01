@@ -93,6 +93,8 @@ model (six or more each).
 
 ## Resources
 
+- [The workbench, Memory screen](../workbench/README.md#memory-what-a-model-is-sent-on-each-call): Parts B and D
+  by clicking, with the list of messages sent on each call beside the chat
 - [OpenAI: Chat Completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create): every argument of `create`, including `max_completion_tokens`, `reasoning_effort` and `stream_options`
 - [OpenAI: text generation](https://developers.openai.com/api/docs/guides/text): messages, roles and instructions
 - [OpenAI: conversation state](https://developers.openai.com/api/docs/guides/conversation-state): sending the history yourself, `previous_response_id`, and how long responses are stored

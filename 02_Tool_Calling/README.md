@@ -113,6 +113,9 @@ time (12 of 12) with no remark.
 
 ## Resources
 
+- [The workbench, Tools screen](../workbench/README.md#tools-how-a-model-asks-for-a-tool): Notebook 1 by
+  clicking: you press **Ask**, **Run the tool** and **Send the result back** yourself, and can change the result
+  before it goes back
 - [OpenAI: function calling](https://developers.openai.com/api/docs/guides/function-calling): tool schemas, strict
   mode, parallel tool calls, the round trip on Chat Completions and on Responses
 - [OpenAI: structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs): the JSON Schema

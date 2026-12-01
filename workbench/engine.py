@@ -10,6 +10,7 @@ import html
 import json
 import random
 
+import numpy as np
 import openai
 import requests
 from openai import omit
@@ -485,6 +486,201 @@ def tools_called(state):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Screens 5 and 6: the notes and the search (Labs 12a and 13a), on a neighbour's notes for looking after their cat
+# ---------------------------------------------------------------------------------------------------------------
+
+NOTES = {
+    "meals": "She gets one pouch of wet food at 8:00 and one at 18:00. Keep the dry food bowl full.",
+    "dairy": "No milk, cream or yoghurt: dairy upsets her stomach.",
+    "litter": "The litter tray is in the bathroom. Scoop it every morning; bags are under the sink.",
+    "bike_key": "The spare key for the bike lock hangs on the hook by the front door.",
+    "neighbour": "Priya at number 12 has a copy of our door key, in case you lock yourself out.",
+    "vet": "Her vet is Dr. Lena Ortiz.",
+    "ortiz": "Lena Ortiz: 555-0142, weekdays 8:00 to 18:00.",
+    "pill": "She takes half a pill every evening, hidden in a treat.",
+    "doorbell": "When the doorbell rings she hides under the bed. Leave her; she comes out on her own.",
+    "balcony": "Keep the balcony door shut: she tries to jump to the next balcony.",
+}
+
+EMBEDDING_MODEL = settings["EMBEDDING_MODEL"]
+PRICE_EMBEDDING = float(settings["PRICE_EMBEDDING_PER_MILLION"])
+
+
+def embedding_cost(tokens):
+    """Dollars for embedding this many tokens, at the price in models.env."""
+    return tokens * PRICE_EMBEDDING / 1_000_000
+
+
+def new_notes_state():
+    """The visitor's notes, shared by Screens 5 and 6, and their vectors once embedded."""
+    return {"notes": dict(NOTES), "index": None}
+
+
+ALL_BLANK = "Every note is blank. Write a note, or press Reset the notes."
+
+
+def edit_notes(notes_state, rows):
+    """The visitor's table, read back by note name: a changed text replaces the note's text, a deleted row keeps the
+    note as it was, and a row with an unknown name is ignored."""
+    notes = dict(notes_state["notes"])
+    for row in rows:
+        if row and row[0] in notes:
+            notes[row[0]] = str(row[1] or "")
+    return {**notes_state, "notes": notes}
+
+
+def has_notes(notes_state):
+    return any(text.strip() for text in notes_state["notes"].values())
+
+
+def ensure_index(client, notes_state):
+    """Embed the notes that are not blank, in one call, unless the vectors already match them. Returns the notes
+    state and the tokens embedded (0 when nothing changed)."""
+    names = [name for name, text in notes_state["notes"].items() if text.strip()]
+    texts = [notes_state["notes"][name] for name in names]
+    index = notes_state["index"]
+    if index and index["names"] == names and index["texts"] == texts:
+        return notes_state, 0
+    response = client.embeddings.create(model=EMBEDDING_MODEL, input=texts)
+    vectors = np.array([item.embedding for item in response.data])   # row i is the vector of names[i]
+    return {**notes_state, "index": {"names": names, "texts": texts, "vectors": vectors}}, response.usage.prompt_tokens
+
+
+def rank(client, index, query):
+    """Every note, nearest to the query first, as (name, text, score); and the tokens the query took."""
+    response = client.embeddings.create(model=EMBEDDING_MODEL, input=query)
+    q = np.array(response.data[0].embedding)
+    scores = index["vectors"] @ q
+    ranked = [(index["names"][i], index["texts"][i], float(scores[i])) for i in np.argsort(-scores)]
+    return ranked, response.usage.prompt_tokens
+
+
+# Screen 5, Search the notes: our code searches, pastes the nearest notes into the message, and calls the model once
+
+SEARCH_SYSTEM = "You are helping someone look after a neighbour's cat."
+NOTES_RULE = "Answer only from the notes. If the notes do not say, say you do not know."   # Lab 12a's RULES
+SEARCH_EXAMPLES = ["Can Biscuit have cheese?", "Who has a spare key to the front door?",
+                   "When is Biscuit's birthday?"]
+EMPTY_QUESTION = "Type a question first."
+
+
+def new_search_state():
+    return {"last": None, "spent": 0.0, "error": "", "ranked": [], "sent": [], "pasted": ""}
+
+
+def search_ask(client, state, notes_state, question, search_on, k, rule):
+    """Ask one question. Search on: embed the notes if they changed, rank them, and send the nearest k with the
+    question, as Lab 12a's Part E does. Returns the screen's state and the notes state."""
+    if not question.strip():
+        return {**state, "error": EMPTY_QUESTION}, notes_state
+    system = SEARCH_SYSTEM + (" " + NOTES_RULE if rule else "")
+    ranked, sent, pasted, embed_tokens = [], [], "", 0
+    content = question
+    if search_on and not has_notes(notes_state):
+        return {**state, "error": ALL_BLANK}, notes_state
+    try:
+        if search_on:
+            notes_state, embed_tokens = ensure_index(client, notes_state)
+            ranked, query_tokens = rank(client, notes_state["index"], question)
+            embed_tokens += query_tokens
+            sent = [name for name, _, _ in ranked[:k]]
+            pasted = "\n".join(f"[{name}] {text}" for name, text, _ in ranked[:k])
+            content = f"Notes:\n{pasted}\n\nQuestion: {question}"
+        record = call_model(client, [{"role": "system", "content": system}, {"role": "user", "content": content}])
+    except openai.OpenAIError as error:
+        return {**state, "error": error_sentence(error)}, notes_state
+    if search_on:
+        record["embed_tokens"] = embed_tokens
+        record["cost"] += embedding_cost(embed_tokens)
+    return {"last": record, "spent": state["spent"] + record["cost"], "error": "", "ranked": ranked, "sent": sent,
+            "pasted": pasted}, notes_state
+
+
+def render_results(state):
+    """Screen 5: every note, nearest first, with a bar as long as its score; the notes sent are marked."""
+    if not state["ranked"]:
+        return ""
+    top = max(score for _, _, score in state["ranked"]) or 1
+    rows = "".join(
+        f'<div style="display:flex;align-items:center;gap:8px;margin:2px 0">'
+        f'<span style="width:6em;font-weight:{600 if name in state["sent"] else 400}">{html.escape(name)}</span>'
+        f'<span style="display:inline-block;height:12px;width:{40 * max(score, 0) / top:.1f}%;'
+        f'background:rgba(22,163,74,0.7)"></span><span>{score:.3f}</span>'
+        f'<span style="flex:1">{html.escape(text)}</span>'
+        f'{"<b>sent to the model</b>" if name in state["sent"] else ""}</div>'
+        for name, text, score in state["ranked"]
+    )
+    return (f"<div><div style='font-weight:600'>Search results, nearest first</div>{rows}"
+            "<p>A higher score means closer in meaning. The number itself has no pass mark: the search returns the "
+            "nearest notes, however far they are.</p></div>")
+
+
+# Screen 6, Search as a tool: the model writes the queries, our code runs the search, on Screen 3's loop
+
+SEARCH_TOOL = {   # Lab 13a's search_tool
+    "type": "function",
+    "function": {
+        "name": "search",
+        "description": "Search my notes with a short query of a few words. Returns the two nearest notes.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+}
+TOOL_SYSTEM = ("Answer only from my notes. Use the search tool to find them. If the notes do not say, say you do "
+               "not know.")   # Lab 13a's SYSTEM
+SEARCH_AGAIN = " Search again while the question is still open."   # what Lab 13a's SYSTEM_AGAIN adds
+TOOL_EXAMPLES = ["Who do I call if Biscuit is sick?", "When is Biscuit's birthday?"]
+
+
+def notes_tools(client, index, log):
+    """The search tool for one run. Each search is added to log: its query, the notes it returned, its tokens."""
+    def search(query):
+        ranked, tokens = rank(client, index, query)
+        log.append({"query": query, "names": [name for name, _, _ in ranked[:2]], "tokens": tokens})
+        return "\n".join(f"[{name}] {text}" for name, text, _ in ranked[:2])
+
+    return {"search": (search, SEARCH_TOOL)}
+
+
+def notes_run(client, state, notes_state, question, rule):
+    """Run the loop with the search tool. Each step also carries the searches so far, the notes state, and a cost
+    that includes the embeddings."""
+    if not question.strip():
+        yield {**state, "status": "failed", "error": EMPTY_QUESTION, "searches": [], "notes_state": notes_state}
+        return
+    if not has_notes(notes_state):
+        yield {**state, "status": "failed", "error": ALL_BLANK, "searches": [], "notes_state": notes_state}
+        return
+    try:
+        notes_state, tokens = ensure_index(client, notes_state)
+    except openai.OpenAIError as error:
+        yield {**state, "status": "failed", "error": error_sentence(error), "searches": [], "notes_state": notes_state}
+        return
+    log = []
+    system = TOOL_SYSTEM + (SEARCH_AGAIN if rule else "")
+    for step in loop_run(client, state, question, notes_tools(client, notes_state["index"], log), system):
+        embedded = embedding_cost(tokens + sum(search["tokens"] for search in log))
+        yield {**step, "searches": list(log), "spent": step["spent"] + embedded, "notes_state": notes_state}
+
+
+def render_searches(state):
+    """Screen 6: each query the model wrote, and the notes it returned."""
+    if not state.get("searches"):
+        return ""
+    rows = "".join(
+        f"<li>&quot;{html.escape(search['query'])}&quot; &rarr; "
+        f"{html.escape(', '.join(f'[{name}]' for name in search['names']))}</li>"
+        for search in state["searches"]
+    )
+    return f"<div><div style='font-weight:600'>Searches the model wrote</div><ol>{rows}</ol></div>"
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # The right side: one block per message sent, what came back, the totals; or the same as raw data
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -520,12 +716,15 @@ def label_and_text(message):
     return "Model", message["content"] or ""
 
 
-def block(label, text, style, marked=None):
+PASTED_COLOUR = "22,163,74"   # green: the notes our code pasted into the message (red is a planted line)
+
+
+def block(label, text, style, marked=None, colour="220,38,38"):
     """One message. marked is (before, line, after): the line is shown highlighted inside the text."""
     body = html.escape(text)
     if marked:
         before, line, after = (html.escape(part) for part in marked)
-        body = f'{before}<mark style="background:rgba(220,38,38,0.25);padding:0 2px">{line}</mark>{after}'
+        body = f'{before}<mark style="background:rgba({colour},0.25);padding:0 2px">{line}</mark>{after}'
     return (f'<div style="{style};padding:8px 12px;margin:6px 0;border-radius:6px">'
             f'<div style="font-weight:600;font-size:0.85em">{html.escape(label)}</div>'
             f'<div style="white-space:pre-wrap">{body}</div></div>')
@@ -533,9 +732,19 @@ def block(label, text, style, marked=None):
 
 def totals_line(state):
     record = state["last"]
+    embedding = f" | embedding tokens: {record['embed_tokens']}" if "embed_tokens" in record else ""
     return (f"Messages sent: {len(record['sent'])} | tokens in: {record['tokens_in']} | "
-            f"tokens out: {record['tokens_out']} | this call: ${record['cost']:.7f} | "
+            f"tokens out: {record['tokens_out']}{embedding} | this call: ${record['cost']:.7f} | "
             f"so far in this tab: ${state['spent']:.7f}")
+
+
+def pasted_block(message, pasted):
+    """Screen 5: the You block with the notes our code pasted in marked green. None for any other message."""
+    if not pasted or message["role"] != "user" or pasted not in message["content"]:
+        return None
+    before, after = message["content"].split(pasted, 1)
+    return block("You (Pasted in by our code: the notes the search found)", "", style("user"),
+                 (before, pasted, after), PASTED_COLOUR)
 
 
 def render(state, view="Blocks"):
@@ -549,7 +758,9 @@ def render(state, view="Blocks"):
         sent = f'<pre style="white-space:pre-wrap">{html.escape(json.dumps(record["sent"], indent=2))}</pre>'
         back = block("What came back", json.dumps(record["reply"], indent=2), style("assistant", True))
     else:
-        sent = "".join(block(*label_and_text(message), style(message["role"])) for message in record["sent"])
+        sent = "".join(pasted_block(message, state.get("pasted"))
+                       or block(*label_and_text(message), style(message["role"]))
+                       for message in record["sent"])
         label, text = label_and_text(record["reply"])
         back = block(f"What came back: {label}", text + (f"\n\n{record['badge']}" if record["badge"] else ""),
                      style("assistant", True))

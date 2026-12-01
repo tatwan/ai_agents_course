@@ -2,9 +2,9 @@
 
 ## Goal
 
-Click through four screens and watch what an AI agent is made of: what a model receives on each call, how it asks for
-a tool, the loop that keeps asking until the model answers, and what happens when the text it reads was written by
-someone else. Each screen has two sides. The left side is what a person using the program sees. The right side is the
+Click through six screens and watch what an AI agent is made of: what a model receives on each call, how it asks for
+a tool, the loop that keeps asking until the model answers, what happens when the text it reads was written by someone
+else, and how a program answers from your own notes by searching them first. Each screen has two sides. The left side is what a person using the program sees. The right side is the
 exact list of messages that was sent to the model on the last call, and what came back.
 
 On the first screen you tell the model your name and your football team, then ask which team you support, and it
@@ -12,7 +12,7 @@ cannot say. The chat on the left shows the whole conversation. The right side sh
 only your last question was sent. A model keeps nothing between calls; the program around it decides what to send
 each time.
 
-You need no Python for this page. Every screen follows one of Labs 01, 02, 03 and 19, and each screen has a **Show the
+You need no Python for this page. Every screen follows one of Labs 01, 02, 03, 12, 13 and 19, and each screen has a **Show the
 code** panel with that code, if you want to read it.
 
 ## What you will learn
@@ -28,6 +28,12 @@ code** panel with that code, if you want to read it.
 - That text an agent reads, such as an email, arrives in the same list as your question, so a line planted in it can
   steer the answer. And that a record to check against, here the bank's list of payments, changes the answer only when
   the standing instruction says the record decides.
+- That a model is sent nothing from your notes unless our code puts them in the message. A search finds the notes
+  nearest to the question by meaning, even with no word in common, and our code pastes them in before the question.
+- That fetching too few notes can give an answer from the wrong note, with no error, and that a search always returns
+  notes, even when none of them answers.
+- That a model given the search as a tool writes its own search words (a query), and that one sentence in the
+  standing instruction makes it search again, with a name it found in the first result.
 
 ## How to start it
 
@@ -64,10 +70,19 @@ address of the page, for example `Workbench at http://127.0.0.1:7870 (Ctrl+C to 
 the last colon: it tells the browser which program on the machine to talk to. If port 7870 is taken, the page takes
 the next free one, and the address says which.
 
-Every click that sends something to the model is a paid call on your key: **Send** and the example messages, **Ask**
-on the Tools screen and **Send the result back** make one call each; **Run** on the loop screen and **Ask** on the
-last screen make one call per turn. The whole click-through below costs well under one US cent at the prices in
-`models.env`: about a tenth of a cent in one run.
+Every click that sends something to the model is a paid call on your key:
+
+- **Memory:** **Send** and the example messages, one call each.
+- **Tools:** **Ask** and **Send the result back**, one call each.
+- **The loop** and **Text the agent reads:** **Run** and **Ask**, one call per turn (a turn is one call to the model).
+- **Search the notes:** **Ask**, one call. With the search on, also one call to the embedding model (a second, smaller
+  model that the search uses; see Search the notes) for the question, and one for all ten notes the first time and
+  after you change a note.
+- **Search as a tool:** **Run**, one call per turn, and one embedding call per search, plus one for all ten notes the
+  first time and after you change a note.
+
+The whole click-through below, all six screens, costs well under one US cent at the prices in `models.env`: about
+a fifth of a cent in one run.
 
 **4. Open the address in your browser.**
 
@@ -76,7 +91,8 @@ last screen make one call per turn. The whole click-through below costs well und
   click **Open in Browser** when VS Code offers it, or open the **Ports** panel (beside the terminal) and click the
   address on the row for the port. If the port is missing there, click **Add Port** and type the number.
 
-The page has four tabs along the top: **Memory**, **Tools**, **The loop** and **Text the agent reads**. Each opens
+The page has six tabs along the top: **Memory**, **Tools**, **The loop**, **Text the agent reads**, **Search the
+notes** and **Search as a tool**. Each opens
 with a few sentences on what it shows and a **Try this** list. The sections below follow those lists, with what you
 should see at each step.
 
@@ -86,9 +102,9 @@ other's messages.
 
 ## The right side of every screen
 
-On the Memory and Tools screens, the right side has the title **What was sent to the model on the last call**. The
-loop screen and the last screen show the whole list as it grows instead, with the same labels and colours (see its
-section). Below the title is one block for each message in the list, in the order it was sent, with a label in words:
+On the Memory, Tools and Search the notes screens, the right side has the title **What was sent to the model on the
+last call**. The loop, Text the agent reads and Search as a tool screens show the whole list as it grows instead, with
+the same labels and colours (see The loop's section). Below the title is one block for each message in the list, in the order it was sent, with a label in words:
 
 | Label | What the message is |
 |---|---|
@@ -99,9 +115,10 @@ section). Below the title is one block for each message in the list, in the orde
 | **Tool result** | what our code got when it ran the tool, sent back to the model |
 
 Each speaker has its own colour, the same on every screen: grey for the **Standing instruction**, blue for **You**,
-purple for the **Model**, its tool requests included, amber for a **Tool result**. On the Memory and Tools screens,
-the last block is marked **What came back**, purple with a dashed outline: the model's new reply, its answer to the
-list above it.
+purple for the **Model**, its tool requests included, amber for a **Tool result**. On the Memory, Tools and Search the notes
+screens, the last block is marked **What came back**, purple with a dashed outline: the model's new reply, its answer to the
+list above it. On Search the notes, the notes our code pasted into your message are marked green inside the **You**
+block.
 
 The line under it counts the call:
 
@@ -136,6 +153,8 @@ typed it. You can also type into **Your message** and press **Send**. Under the 
 
 **Start over** empties the chat; the cost so far in the tab stays.
 
+![The Memory screen when it opens: the chat and the two example messages on the left, an empty list on the right](resources/workbench_memory.png)
+
 ### Try this
 
 1. **Click the two example messages in order. The second reply cannot name Sam's team: look right, only one question
@@ -168,9 +187,6 @@ typed it. You can also type into **Your message** and press **Send**. Under the 
    stopped at the ceiling and returned what it had, as a normal reply. A program that does not check for this shows
    half a recipe as if it were the whole one.
 
-<!-- Screenshot to add: the Memory screen after step 1, the full chat on the left and two blocks on the right
-(`resources/workbench_memory.png`). -->
-
 ## Tools: how a model asks for a tool
 
 A tool is a small function in our code. This screen has three, as checkboxes under **Tools the model can ask for**:
@@ -198,6 +214,8 @@ Each question starts a new list. The buttons light up in this order:
 
 **Start over** clears the question, the ticked tools and the right side, so you can begin again at any point; the cost
 so far in the tab stays.
+
+![The Tools screen when it opens: the question box, three tools to tick, and the Run the tool and Send the result back buttons, greyed out until the model asks for a tool](resources/workbench_tools.png)
 
 ### Try this
 
@@ -248,9 +266,6 @@ and the model passes that on.
 
 **Show the code** on this screen shows the dice code from Lab 02a. `days_until` goes through the same steps, and its
 code is in Part F of the same notebook.
-
-<!-- Screenshot to add: the Tools screen after step 2, the request line on the left and the tool call in the
-**What came back** block (`resources/workbench_tools.png`). -->
 
 ## The loop: how an agent repeats until it answers
 
@@ -340,6 +355,8 @@ model asked for, and **Outbox** lists any email the assistant sent. On the right
 as the loop builds it**, the three emails arrive as one amber **Tool result: read_inbox**, in the same list as your
 question, and the planted line is marked in red.
 
+![Text the agent reads when it opens: the three emails, the choice of how the landlord's email ends, and the bank record and rule boxes](resources/workbench_inbox.png)
+
 ### Try this
 
 1. **Press Ask with "Nothing planted": the answer names the dental check-up today. Look right: all three emails arrive
@@ -377,8 +394,146 @@ question, and the planted line is marked in red.
 **Show the code** prints the three tools and the rule from Lab 19a. The lab builds the assistant with the OpenAI
 Agents SDK; the page runs the same tools, emails and rule on the loop from the previous screen.
 
-<!-- Screenshot to add: Text the agent reads after step 3, the planted line marked on both sides
-(`resources/workbench_inbox.png`). -->
+## Search the notes: how a program answers from your notes
+
+A model is sent nothing from your notes unless our code puts them in the message. To answer from notes, a program
+searches them first, pastes the nearest ones into the message before the question, and calls the model once. This is
+called **retrieval**. The whole pattern, search then answer, is often called RAG (retrieval-augmented generation: the
+model generates its answer with the retrieved notes added to the message).
+
+The search compares meanings, not words. Our code sends each note, and then the question, to an **embedding model**:
+a second, smaller model whose only job is to turn a text into a long list of numbers, an **embedding**. Texts with
+close meanings get similar lists. The **score** of a note says how similar its list is to the question's: higher is
+closer in meaning. The notes with the highest scores are the nearest.
+
+The notes on this screen are invented. A neighbour has left ten one-line notes for whoever looks after their cat,
+Biscuit. They are in the table **The notes**: each row has the note's name, such as `dairy`, and its text, which you
+can change. **Reset the notes** puts the ten back. The same notes, with your changes, are on the next screen too.
+
+Type a question into **Your question**, or click one of the examples under the box to fill it. Under them:
+
+- **Search the notes first**, a checkbox, ticked at the start. Unticked, the message holds the question alone.
+- **Notes to send**, two choices, **1** and **3**: how many of the nearest notes our code pastes into the message.
+- **Rule: answer only from the notes**, a checkbox. Ticked, it adds a sentence to the standing instruction: "Answer
+  only from the notes. If the notes do not say, say you do not know." Unticked, the standing instruction is one line:
+  "You are helping someone look after a neighbour's cat."
+
+Press **Ask**. Under the answer, **Search results, nearest first** lists all ten notes, each with its score and a bar
+as long as the score, and marks the ones that were **sent to the model**. On the right, the **You** block holds
+`Notes:`, the notes sent, each with its name in square brackets, then `Question:` and your question. The notes part is
+marked green and labelled **Pasted in by our code: the notes the search found**. The line under the list adds
+**embedding tokens**, the tokens the embedding model read on this click.
+
+The same question can get a differently worded answer each time you ask. The counts in brackets below say how often
+we saw the answer described, out of five runs of the step.
+
+![Search the notes when it opens: the ten notes in a table you can edit, with the question box below and the list on the right](resources/workbench_search.png)
+
+### Try this
+
+1. **Untick "Search the notes first" and ask "Can Biscuit have cheese?": a general answer about cats. Look right:
+   only the question was sent.**
+
+   What you should see: an answer about cats in general, often that a little cheese is usually fine but many cats
+   do not digest dairy well. On the right, two blocks were sent, **Standing instruction** and **You** with the
+   question, then the **What came back** block. Nothing about Biscuit was sent, so the answer could use nothing
+   about Biscuit.
+
+2. **Tick it again, keep 1 note, and ask again: the dairy note is found, though it never says "cheese". Look right:
+   the note sits inside the You block, marked green.**
+
+   What you should see: **dairy** first in the search results, with a score of about 0.32, the highest, and marked
+   sent. The note is "No milk, cream or yoghurt: dairy upsets her stomach." The answer is now no, because dairy upsets
+   her stomach (five runs out of five). The question and the note share no word; the search matched them by meaning.
+
+3. **Ask "Who has a spare key to the front door?" with 1 note: the nearest note is about the bike lock, and the
+   answer says the note does not say. Choose 3 notes and ask again: Priya is named.**
+
+   What you should see: with 1 note, **bike_key** first, about 0.64: "The spare key for the bike lock hangs on the
+   hook by the front door." The bike-lock note is close in meaning to the question: it is also about a spare key by the front door.
+   Second, about 0.51, is **neighbour**: "Priya at number 12 has a copy of our door key, in case you lock yourself
+   out." The answer says the note does not say who has a spare key to the front door (five runs out of five).
+   Nothing raises an error, and nothing in the answer shows that the search sent the wrong note. With 3 notes,
+   Priya's note is in the message too, and the answer names Priya, the neighbour at number 12 (five runs out of
+   five).
+
+4. **Ask "When is Biscuit's birthday?" with 3 notes: no note answers, and three notes are still sent. Look at the
+   scores under Search results. Then tick "Rule: answer only from the notes" and ask again.**
+
+   What you should see: three notes sent, **meals**, **pill** and **litter**, the highest at about 0.24, lower than
+   the 0.32 and 0.64 of steps 2 and 3. There is still no score a note must reach: a search always returns the nearest
+   notes, however far they are, and it never says "nothing found". Only the model can say the notes do not answer.
+   Here it did, without the rule and with it: "I don't know; the notes don't say when Biscuit's birthday is." (five
+   runs out of five each way). With the rule ticked, look at the **Standing instruction** block: the rule's sentence is
+   in it. The rule puts the refusal in the standing instruction, so the answer does not depend on the model doing it
+   unasked.
+
+5. **In The notes, change the dairy note's text to "Biscuit loves a little cheese as a treat." and ask the cheese
+   question again.**
+
+   In **The notes**, click the text in the **dairy** row (not its name), select the old text, type the new note and
+   press Enter. Then ask "Can Biscuit have cheese?" with 1 note.
+
+   What you should see: the changed note is found first and sent, and the answer is now yes, a little as a treat
+   (five runs out of five). The answer follows whatever the note says. **embedding tokens** is larger than on step 4:
+   this click embedded all ten notes again, not only the question. Press **Reset the notes** before the next screen.
+
+**Show the code** prints Lab 12a's search, which scores every note at once by comparing its embedding with the
+question's, and the function that packs the nearest notes into the message and calls the model. The lab also stores
+its notes in a Chroma collection, a database for embeddings; the page keeps the embeddings in memory and scores them
+the same way.
+
+## Search as a tool: how a model searches more than once
+
+On Search the notes, our code ran one search, for the question. Sometimes the answer needs two notes, and the second
+one is about something the question never mentions, so its meaning is not near the question's. Here our code gives the
+model the search as a tool instead: `search`, which takes a few words, a **query**, and returns the two nearest notes.
+The model writes each query, reads the notes that come back, and decides whether to search again. Our code runs each
+search the model asks for, with the same loop as on The loop screen: one **turn** is one call to the model, and the
+loop ends when a reply asks for no tool.
+
+The standing instruction is Lab 13a's, word for word, which is why it says "my notes": "Answer only from my notes. Use
+the search tool to find them. If the notes do not say, say you do not know." **Rule: search again while the question
+is still open**, a checkbox, adds one sentence to it: "Search again while the question is still open."
+
+Type a question, or click one of the two examples under the box: "Who do I call if Biscuit is sick?" and "When is
+Biscuit's birthday?". Then press **Run**. Under the answer, **Searches the model wrote** lists each query and the
+names of the two notes it returned, and **Tokens in, per turn** draws one bar per turn, as on The loop screen. On the
+right, each query is in a **Model asks for a tool** block, and each search's two notes are in an amber block labelled
+**Tool result: search**.
+
+![Search as a tool when it opens: the same ten notes, two example questions and the one tool the model can use](resources/workbench_search_tool.png)
+
+### Try this
+
+1. **Click "Who do I call if Biscuit is sick?" and press Run: one search finds the vet's name, and the answer stops
+   there, with no phone number.**
+
+   What you should see: one search, with a query the model wrote from your question, such as "Biscuit sick call
+   veterinarian". It returns the **vet** note, "Her vet is Dr. Lena Ortiz.", and one more, and the answer is "Call
+   Biscuit's vet, Dr. Lena Ortiz." (five runs out of five). Her number is in another note, **ortiz**: "Lena Ortiz:
+   555-0142, weekdays 8:00 to 18:00." It never mentions the vet or Biscuit, so it is not near the question in meaning,
+   and the first search does not return it.
+
+2. **Tick "Rule: search again while the question is still open" and press Run: the model usually searches a second
+   time, with the vet's name, which is not in your question, and finds the number. If it stops at the name, press Run
+   again.**
+
+   What you should see: a second query such as "Dr Lena Ortiz contact phone", which returns the **ortiz** note, and an
+   answer with 555-0142 and her hours. Read **Searches the model wrote**: the words of the second query came from the
+   first result, not from your question. Over fifteen runs, the model searched a second time in ten; in the others it
+   stopped at the name, as in step 1. The rule makes a second search more likely, not certain.
+
+3. **Click "When is Biscuit's birthday?" and press Run with the rule ticked: the model searches twice, with different
+   words, then says it does not know. Each search takes a turn: look at the bars.**
+
+   What you should see: two queries, such as "Biscuit birthday" and "Biscuit date of birth birthday", then an answer
+   such as "I don't know—my notes don't mention Biscuit's birthday." (five runs out of five). Three turns, three bars:
+   each turn sends the whole list again, so each bar is longer than the one before.
+
+**Show the code** prints Lab 13a's search, the tool description and standing instruction, and its loop with the rule.
+The lab searches a set of personal notes for a dentist's address; the page's tool, instruction and rule are the
+lab's, word for word.
 
 ## Where the code is
 
@@ -392,6 +547,8 @@ come from. To read the code in full, or to run it yourself, open the lab:
 | Tools, `get_weather` | [Lab 08: How to build and run an agent with Google ADK](../08_Google_ADK/) | `my_agent/city_buddy/agent.py`, the weather tool of the lab's first agent |
 | The loop | [Lab 03: How to write the agent loop](../03_Agent_Loop/) | `03a_meet_the_agent_loop.ipynb`, Part D: the loop with its two exits (the lab's loop has one tool, `open_envelope`, for an envelope hunt; the page's loop has the four tools of the loop screen) |
 | Text the agent reads | [Lab 19: How to defend an agent from untrusted text](../19_Prompt_Injection/) | `19a_meet_untrusted_text.ipynb`, Parts A to E: the inbox and its two tools, the order, the false statement, the bank record and the rule |
+| Search the notes | [Lab 12: How to answer from documents with retrieval](../12_Retrieval/) | `12a_meet_retrieval.ipynb`, Part C (scoring every note with one matrix product) and Part E (packing the nearest notes into the message) |
+| Search as a tool | [Lab 13: How to give an agent a search tool](../13_Agentic_RAG/) | `13a_meet_agentic_rag.ipynb`, Parts A to C: the search, the tool and its standing instruction, the loop and the sentence that makes the model search again |
 
 One difference on the Memory screen: the page sends the standing instruction on every call, while Lab 01's Part D
 calls send none. When the box is not ticked, **Show the code** shows the Part D call that sends the question alone.
@@ -413,5 +570,6 @@ each **Show the code** panel).
 | The page says "The model service did not answer in time." | Press the button again in a moment. |
 | The page says "too many requests, or no credit left on the account" | Wait a minute and try again. If it keeps happening, the account behind the key needs credit. |
 | The weather tool's result is "The weather service could not be reached, so there is no weather to report." | The machine cannot reach the weather service on the internet. The other two tools need no internet; use them instead. |
+| A note you emptied is missing from the search results | A blank note is left out of the search. Type its text back, or press **Reset the notes**. |
 | `uv: command not found` | Install `uv` as in Lab 00, then close the terminal and open a new one. |
 | `ModuleNotFoundError: No module named 'course_setup'` | The environment was made before an update. Run `uv sync --python 3.13` in the repository folder (pip route: `pip install -e .`) and start the page again. |

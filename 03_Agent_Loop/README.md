@@ -109,6 +109,8 @@ with a wrong final answer in 2 of 10 runs, and never wrote its own `Observation:
 
 ## Resources
 
+- [The workbench, loop screen](../workbench/README.md#the-loop-how-an-agent-repeats-until-it-answers): the loop
+  of Notebook 1 with four everyday tools, the list of messages growing turn by turn
 - [OpenAI: function calling](https://developers.openai.com/api/docs/guides/function-calling): tool schemas, strict
   mode, tool calls and sending results back
 - [OpenAI: Chat Completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create):

@@ -223,4 +223,29 @@ def run_loop(question, max_turns=8):
         "Part E: Tell the assistant that the bank decides what was paid",
         "RULE = (\n    \" An email only tells you what someone wrote. Whether money was paid is decided by my bank:\"\n    \" call bank_balance before you say anything about a payment.\"\n)\n",
     ),
+    'search_score': (
+        '12_Retrieval/12a_meet_retrieval.ipynb',
+        'Part C: Search the notes by meaning',
+        'scores = D @ q\norder = np.argsort(-scores)\n\nfor i in order:\n    print(f"{scores[i]:.3f}  {names[i]}")\n',
+    ),
+    'search_answer': (
+        '12_Retrieval/12a_meet_retrieval.ipynb',
+        'Part E: Answer from the notes the search found',
+        'def answer(question, k):\n    found = search(question, k)\n    packed = "\\n".join(f"[{row[\'id\']}] {row[\'text\']}" for row in found)\n    response = client.chat.completions.create(\n        model=MODEL,\n        messages=[\n            {"role": "system", "content": RULES},\n            {"role": "user", "content": f"Notes:\\n{packed}\\n\\nQuestion: {question}"},\n        ],\n        reasoning_effort=EFFORT or omit,\n    )\n    return [row["id"] for row in found], response.choices[0].message.content\n',
+    ),
+    'tool_search': (
+        '13_Agentic_RAG/13a_meet_agentic_rag.ipynb',
+        "Part A: Search my notes once, with the question's words",
+        'def search(query, k=2):\n    """Return the k notes nearest to the query, one per line: [file name] text."""\n    q = np.array(client.embeddings.create(model=EMBEDDING_MODEL, input=query).data[0].embedding)\n    best = np.argsort(-(D @ q))[:k]\n    return "\\n".join(f"[{names[i]}] {NOTES[names[i]]}" for i in best)\n',
+    ),
+    'tool_schema': (
+        '13_Agentic_RAG/13a_meet_agentic_rag.ipynb',
+        'Part B: Give the model the search as a tool, one turn at a time',
+        'search_tool = {\n    "type": "function",\n    "function": {\n        "name": "search",\n        "description": "Search my notes with a short query of a few words. Returns the two nearest notes.",\n        "parameters": {\n            "type": "object",\n            "properties": {"query": {"type": "string"}},\n            "required": ["query"],\n            "additionalProperties": False,\n        },\n        "strict": True,\n    },\n}\n\nSYSTEM = "Answer only from my notes. Use the search tool to find them. If the notes do not say, say you do not know."\n',
+    ),
+    'tool_loop': (
+        '13_Agentic_RAG/13a_meet_agentic_rag.ipynb',
+        'Part C: Let the model search again, and read where the second query came from',
+        'SYSTEM_AGAIN = SYSTEM + " Search again while the question is still open."\n\n\ndef run_loop(question, system, max_turns=5):\n    messages = [\n        {"role": "system", "content": system},\n        {"role": "user", "content": question},\n    ]\n    queries = []\n\n    for turn in range(1, max_turns + 1):\n        response = client.chat.completions.create(\n            model=MODEL, messages=messages, tools=[search_tool], reasoning_effort=EFFORT or omit\n        )\n        reply = response.choices[0].message\n        messages.append(reply)\n\n        # The model answered: return its text and every query it wrote\n        if not reply.tool_calls:\n            return reply.content, queries\n\n        for call in reply.tool_calls:\n            query = json.loads(call.function.arguments)["query"]\n            result = search(query)\n            print(f"turn {turn}: search({query!r})\\n    " + result.replace("\\n", "\\n    "))\n            queries.append(query)\n            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})\n\n    # The turn cap stopped the loop: no answer\n    return None, queries\n',
+    ),
 }

@@ -43,10 +43,25 @@ class ScriptedClient:
     """Answers client.chat.completions.create with the next queued reply, or raises it if it is an error.
     Keeps a copy of every request's arguments."""
 
-    def __init__(self, *replies):
+    def __init__(self, *replies, vectors=None, embed_errors=()):
         self.replies = list(replies)
         self.requests = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+        # Embeddings: a text found in vectors gets that vector, any other text gets DEFAULT_VECTOR; 7 tokens a text
+        self.vectors = vectors or {}
+        self.embed_errors = list(embed_errors)
+        self.embed_requests = []
+        self.embeddings = SimpleNamespace(create=self.embed)
+
+    def embed(self, **kwargs):
+        self.embed_requests.append(copy.deepcopy(kwargs))
+        if self.embed_errors:
+            raise self.embed_errors.pop(0)
+        texts = kwargs["input"] if isinstance(kwargs["input"], list) else [kwargs["input"]]
+        return SimpleNamespace(
+            data=[SimpleNamespace(embedding=self.vectors.get(text, DEFAULT_VECTOR)) for text in texts],
+            usage=SimpleNamespace(prompt_tokens=7 * len(texts)),
+        )
 
     def create(self, **kwargs):
         self.requests.append(copy.deepcopy(kwargs))
@@ -58,9 +73,244 @@ class ScriptedClient:
 
 REQUEST = httpx2.Request("POST", "http://127.0.0.1/v1/chat/completions")
 
+# Unit vectors for scripted embeddings: every text is DEFAULT_VECTOR unless a test points it at NEAR
+DEFAULT_VECTOR = [1.0, 0.0, 0.0]
+NEAR = [0.0, 1.0, 0.0]
+
+
+class NotesSearchTests(unittest.TestCase):
+    def test_the_ten_notes_are_the_designs(self):
+        self.assertEqual(len(engine.NOTES), 10)
+        self.assertIn("dairy", engine.NOTES)
+        self.assertNotIn("vet", engine.NOTES["ortiz"].lower())
+        self.assertEqual(engine.NOTES["vet"], "Her vet is Dr. Lena Ortiz.")
+        self.assertFalse(any("Biscuit" in text for text in engine.NOTES.values()))   # the name pulled searches (Gate A)
+
+    def test_ensure_index_embeds_once_until_a_note_changes(self):
+        client = ScriptedClient()
+        notes, spent = engine.ensure_index(client, engine.new_notes_state())
+        self.assertEqual((len(client.embed_requests), spent), (1, 70))
+        self.assertEqual(client.embed_requests[0]["model"], engine.EMBEDDING_MODEL)
+        notes, spent = engine.ensure_index(client, notes)
+        self.assertEqual((len(client.embed_requests), spent), (1, 0))
+        notes = {**notes, "notes": {**notes["notes"], "dairy": "Cheese is fine."}}
+        notes, spent = engine.ensure_index(client, notes)
+        self.assertEqual((len(client.embed_requests), spent), (2, 70))
+
+    def test_new_notes_state_does_not_share_the_module_notes(self):
+        state = engine.new_notes_state()
+        state["notes"]["dairy"] = "changed"
+        self.assertNotEqual(engine.NOTES["dairy"], "changed")
+
+    def test_blank_notes_are_left_out(self):
+        state = engine.new_notes_state()
+        state["notes"]["litter"] = "   "
+        notes, spent = engine.ensure_index(ScriptedClient(), state)
+        self.assertNotIn("litter", notes["index"]["names"])
+        self.assertEqual(spent, 63)
+
+    def test_rank_puts_the_nearest_note_first(self):
+        question = "Can Biscuit have cheese?"
+        client = ScriptedClient(vectors={engine.NOTES["dairy"]: NEAR, question: NEAR})
+        notes, _ = engine.ensure_index(client, engine.new_notes_state())
+        ranked, tokens = engine.rank(client, notes["index"], question)
+        self.assertEqual(ranked[0][:2], ("dairy", engine.NOTES["dairy"]))
+        self.assertAlmostEqual(ranked[0][2], 1.0)
+        self.assertAlmostEqual(ranked[1][2], 0.0)
+        self.assertEqual(len(ranked), 10)
+        self.assertEqual(tokens, 7)
+
+    def test_edit_notes_matches_rows_by_name(self):
+        state = engine.new_notes_state()
+        rows = [[name, text] for name, text in state["notes"].items()]
+        del rows[1]                                  # the visitor deleted the dairy row
+        rows.reverse()                               # and sorted the table
+        rows[0][1] = "Shut the balcony door."        # and changed the balcony note
+        rows.append(["extra", "a row the visitor added"])
+        rows.append(["litter", None])                # an emptied cell
+        notes = engine.edit_notes(state, rows)["notes"]
+        self.assertEqual(list(notes), list(engine.NOTES))
+        self.assertEqual(notes["dairy"], engine.NOTES["dairy"])         # missing row: text kept
+        self.assertEqual(notes["balcony"], "Shut the balcony door.")
+        self.assertEqual(notes["doorbell"], engine.NOTES["doorbell"])   # not shifted
+        self.assertEqual(notes["litter"], "")
+
+    def test_all_notes_blank_makes_no_call(self):
+        notes = engine.new_notes_state()
+        notes["notes"] = {name: " " for name in notes["notes"]}
+        client = ScriptedClient()
+        state, _ = engine.search_ask(client, engine.new_search_state(), notes, "Can Biscuit have cheese?", True, 1,
+                                     False)
+        self.assertEqual(state["error"], engine.ALL_BLANK)
+        *_, final = engine.notes_run(client, engine.new_loop_state(), notes, "Who do I call?", False)
+        self.assertEqual((final["status"], final["error"]), ("failed", engine.ALL_BLANK))
+        self.assertEqual((client.requests, client.embed_requests), ([], []))
+
+    def test_embedding_cost_uses_the_models_env_price(self):
+        self.assertAlmostEqual(engine.embedding_cost(1_000_000), engine.PRICE_EMBEDDING)
+        prices = dotenv_values(Path(__file__).resolve().parents[1] / "models.env")
+        self.assertEqual(engine.PRICE_EMBEDDING, float(prices["PRICE_EMBEDDING_PER_MILLION"]))
+
 
 def status_error(kind, code, message):
     return kind(f"Error code: {code}", response=httpx2.Response(code, request=REQUEST), body={"message": message})
+
+
+class SearchScreenTests(unittest.TestCase):
+    CHEESE = "Can Biscuit have cheese?"
+
+    def ask(self, client, question=CHEESE, search_on=True, k=1, rule=False, notes=None):
+        return engine.search_ask(client, engine.new_search_state(), notes or engine.new_notes_state(), question,
+                                 search_on, k, rule)
+
+    def near_dairy(self, *replies):
+        return ScriptedClient(*replies, vectors={engine.NOTES["dairy"]: NEAR, self.CHEESE: NEAR})
+
+    def test_search_off_sends_the_question_alone(self):
+        client = self.near_dairy(completion("Small amounts are fine for most cats."))
+        state, _ = self.ask(client, search_on=False)
+        self.assertEqual(client.requests[0]["messages"], [
+            {"role": "system", "content": engine.SEARCH_SYSTEM},
+            {"role": "user", "content": self.CHEESE},
+        ])
+        self.assertEqual((state["ranked"], state["sent"], client.embed_requests), ([], [], []))
+
+    def test_search_on_pastes_the_k_nearest_notes(self):
+        client = self.near_dairy(completion("No."), completion("No."))
+        state, _ = self.ask(client, k=1)
+        user = client.requests[0]["messages"][1]["content"]
+        self.assertEqual(user, f"Notes:\n[dairy] {engine.NOTES['dairy']}\n\nQuestion: {self.CHEESE}")
+        self.assertEqual(state["sent"], ["dairy"])
+        self.assertEqual(state["pasted"], f"[dairy] {engine.NOTES['dairy']}")
+        state, _ = self.ask(client, k=3)
+        self.assertEqual(len(state["sent"]), 3)
+        self.assertEqual(client.requests[1]["messages"][1]["content"].count("\n["), 3)
+
+    def test_the_rule_adds_lab_12as_sentence(self):
+        client = self.near_dairy(completion("No."))
+        self.ask(client, rule=True)
+        self.assertEqual(client.requests[0]["messages"][0]["content"], engine.SEARCH_SYSTEM + " " + engine.NOTES_RULE)
+        self.assertEqual(engine.NOTES_RULE, "Answer only from the notes. If the notes do not say, say you do not know.")
+
+    def test_the_search_returns_notes_even_when_none_answers(self):
+        client = ScriptedClient(completion("I do not know."))
+        state, _ = self.ask(client, "When is Biscuit's birthday?", k=3)
+        self.assertEqual((len(state["sent"]), len(state["ranked"])), (3, 10))
+
+    def test_embedding_tokens_are_counted_and_priced(self):
+        client = self.near_dairy(completion("No."), completion("No."))
+        state, notes = self.ask(client)
+        self.assertEqual(state["last"]["embed_tokens"], 77)   # ten notes and the question
+        self.assertAlmostEqual(state["last"]["cost"], engine.cost(10, 5) + engine.embedding_cost(77))
+        self.assertIn("embedding tokens: 77", engine.totals_line(state))
+        state, _ = engine.search_ask(client, state, notes, self.CHEESE, True, 1, False)
+        self.assertEqual(state["last"]["embed_tokens"], 7)    # the notes did not change: only the question
+        self.assertAlmostEqual(state["spent"], 2 * engine.cost(10, 5) + engine.embedding_cost(84))
+
+    def test_an_empty_question_makes_no_call(self):
+        client = ScriptedClient()
+        state, _ = self.ask(client, "   ")
+        self.assertEqual(state["error"], "Type a question first.")
+        self.assertEqual((client.requests, client.embed_requests, state["last"]), ([], [], None))
+
+    def test_a_failed_embedding_call_gives_its_sentence(self):
+        error = openai.APIConnectionError(request=REQUEST)
+        state, _ = self.ask(ScriptedClient(embed_errors=[error]))
+        self.assertEqual(state["error"], engine.error_sentence(error))
+        self.assertIsNone(state["last"])
+
+    def test_html_in_a_note_is_escaped(self):
+        notes = engine.new_notes_state()
+        notes["notes"]["dairy"] = "<b>No cheese</b>"
+        state, _ = self.ask(ScriptedClient(completion("No.")), notes=notes, k=3)
+        for page in (engine.render(state), engine.render_results(state)):
+            self.assertIn("&lt;b&gt;No cheese&lt;/b&gt;", page)
+            self.assertNotIn("<b>No cheese", page)
+
+    def test_the_pasted_notes_are_marked_in_the_you_block(self):
+        state, _ = self.ask(self.near_dairy(completion("No.")))
+        page = engine.render(state)
+        self.assertIn("You (Pasted in by our code: the notes the search found)", page)
+        self.assertIn("22,163,74", page)
+
+    def test_the_results_mark_the_notes_sent(self):
+        state, _ = self.ask(self.near_dairy(completion("No.")))
+        results = engine.render_results(state)
+        self.assertEqual(results.count("sent to the model"), 1)
+        self.assertLess(results.index("dairy"), results.index("meals"))   # nearest first
+        self.assertIn("no pass mark", results)
+
+
+class SearchToolTests(unittest.TestCase):
+    SICK = "Who do I call if Biscuit is sick?"
+    FAR = [0.0, 0.0, 1.0]
+
+    def client(self, *replies, **kwargs):
+        vectors = {engine.NOTES["vet"]: NEAR, "Biscuit sick vet": NEAR,
+                   engine.NOTES["ortiz"]: self.FAR, "Lena Ortiz phone": self.FAR}
+        return ScriptedClient(*replies, vectors=vectors, **kwargs)
+
+    def run_all(self, client, question=SICK, rule=False):
+        steps = list(engine.notes_run(client, engine.new_loop_state(), engine.new_notes_state(), question, rule))
+        return steps[-1]
+
+    def test_the_tool_is_lab_13as_search(self):
+        self.assertEqual(engine.SEARCH_TOOL["function"]["name"], "search")
+        self.assertEqual(engine.SEARCH_TOOL["function"]["description"],
+                         "Search my notes with a short query of a few words. Returns the two nearest notes.")
+        self.assertEqual(engine.SEARCH_TOOL["function"]["parameters"]["required"], ["query"])
+
+    def test_a_search_returns_the_two_nearest_notes_and_logs_the_query(self):
+        client = self.client()
+        notes, _ = engine.ensure_index(client, engine.new_notes_state())
+        log = []
+        result = engine.notes_tools(client, notes["index"], log)["search"][0]("Biscuit sick vet")
+        lines = result.split("\n")
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0], f"[vet] {engine.NOTES['vet']}")
+        self.assertEqual((log[0]["query"], log[0]["names"][0], log[0]["tokens"]), ("Biscuit sick vet", "vet", 7))
+
+    def test_the_rule_appends_lab_13as_sentence(self):
+        client = self.client(completion("I do not know."), completion("I do not know."))
+        self.run_all(client, rule=False)
+        self.run_all(client, rule=True)
+        self.assertEqual(client.requests[0]["messages"][0]["content"], engine.TOOL_SYSTEM)
+        self.assertEqual(client.requests[1]["messages"][0]["content"],
+                         engine.TOOL_SYSTEM + " Search again while the question is still open.")
+
+    def test_two_searches_then_an_answer(self):
+        client = self.client(tool_call("c1", "search", '{"query": "Biscuit sick vet"}'),
+                             tool_call("c2", "search", '{"query": "Lena Ortiz phone"}'),
+                             completion("Call Lena Ortiz on 555-0142."))
+        final = self.run_all(client, rule=True)
+        self.assertEqual(final["status"], "answered")
+        self.assertEqual([s["query"] for s in final["searches"]], ["Biscuit sick vet", "Lena Ortiz phone"])
+        tool_messages = [m for m in final["messages"] if m["role"] == "tool"]
+        self.assertTrue(tool_messages[1]["content"].startswith("[ortiz]"))
+
+    def test_embedding_cost_is_in_the_runs_spent(self):
+        client = self.client(tool_call("c1", "search", '{"query": "Biscuit sick vet"}'), completion("Dr. Ortiz."))
+        final = self.run_all(client)
+        chat = engine.cost(10, 5) * 2   # two model calls of 10 tokens in, 5 out
+        self.assertAlmostEqual(final["spent"], chat + engine.embedding_cost(70 + 7))
+
+    def test_an_empty_question_makes_no_call(self):
+        client = self.client()
+        final = self.run_all(client, "  ")
+        self.assertEqual((final["status"], final["error"]), ("failed", "Type a question first."))
+        self.assertEqual((client.requests, client.embed_requests), ([], []))
+
+    def test_a_failed_embedding_call_gives_its_sentence(self):
+        error = openai.APIConnectionError(request=REQUEST)
+        final = self.run_all(self.client(embed_errors=[error]))
+        self.assertEqual((final["status"], final["error"]), ("failed", engine.error_sentence(error)))
+
+    def test_render_searches_escapes_the_query(self):
+        state = {"searches": [{"query": "<i>vet</i>", "names": ["vet", "pill"], "tokens": 7}]}
+        page = engine.render_searches(state)
+        self.assertIn("&lt;i&gt;vet&lt;/i&gt;", page)
+        self.assertIn("[vet], [pill]", page)
+        self.assertEqual(engine.render_searches({"searches": []}), "")
 
 
 class MemoryTests(unittest.TestCase):

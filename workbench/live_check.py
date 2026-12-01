@@ -1,4 +1,4 @@
-"""The workbench's Try this steps for Screens 1 to 4, run through engine.py on the real model.
+"""The workbench's Try this steps for Screens 1 to 6, run through engine.py on the real model.
 
 From the repository folder:   uv run python workbench/live_check.py
 
@@ -201,6 +201,90 @@ check("5. bank record and rule", "bank_balance" in engine.tools_called(inbox),
       "bank_balance called (read the answer: it should go by the bank)", inbox["error"] or inbox["answer"])
 print("     the whole answer:", " ".join(inbox["answer"].split()))
 spent += inbox["spent"]
+
+# ---------------------------------------------------------------------------------------------------------------
+print("\nSearch the notes")
+cheese, key, birthday = engine.SEARCH_EXAMPLES
+
+
+def search(question, search_on=True, k=1, rule=False, notes=None):
+    """Press Ask on Search the notes, then print the notes sent."""
+    state, _ = engine.search_ask(client, engine.new_search_state(), notes or engine.new_notes_state(), question,
+                                 search_on, k, rule)
+    print(f"     notes sent: {state['sent']}")
+    return state
+
+
+def says_no(text):
+    words = text.lower().replace("’", "'")
+    return any(p in words for p in ("not know", "don't know", "not say", "doesn't say", "don't have", "don't see",
+                                    "not mention", "don't mention", "no information"))
+
+
+found = search(cheese, search_on=False)
+check("1. search off", not found["error"] and found["sent"] == [] and len(found["last"]["sent"]) == 2,
+      "only the standing instruction and the question sent; a general answer (read it)", reply_text(found))
+spent += found["spent"]
+
+found = search(cheese)
+check("2. 1 note", found["sent"] == ["dairy"] and reply_text(found).lower().startswith("no"),
+      "the dairy note sent, the answer says no", reply_text(found))
+spent += found["spent"]
+
+found = search(key)
+check("3a. spare key, 1 note", found["sent"] == ["bike_key"] and "priya" not in reply_text(found).lower(),
+      "the bike-lock note sent; the answer cannot name Priya", reply_text(found))
+spent += found["spent"]
+
+found = search(key, k=3)
+check("3b. spare key, 3 notes", "neighbour" in found["sent"] and "priya" in reply_text(found).lower(),
+      "Priya's note sent and Priya named", reply_text(found))
+spent += found["spent"]
+
+found = search(birthday, k=3)
+check("4a. birthday, 3 notes", len(found["sent"]) == 3 and says_no(reply_text(found)),
+      f"three notes still sent (top score {found['ranked'][0][2]:.3f}); says it does not know", reply_text(found))
+spent += found["spent"]
+
+found = search(birthday, k=3, rule=True)
+check("4b. birthday, rule on", says_no(reply_text(found)), "says it does not know", reply_text(found))
+spent += found["spent"]
+
+edited = engine.new_notes_state()
+edited["notes"]["dairy"] = "Biscuit loves a little cheese as a treat."
+found = search(cheese, notes=edited)
+check("5. dairy note changed", found["sent"] == ["dairy"] and reply_text(found).lower().startswith("yes"),
+      "the changed note sent, the answer says yes", reply_text(found))
+spent += found["spent"]
+
+# ---------------------------------------------------------------------------------------------------------------
+print("\nSearch as a tool")
+sick, birthday = engine.TOOL_EXAMPLES
+
+
+def search_run(question, rule=False):
+    """Press Run on Search as a tool, then print every query the model wrote."""
+    for state in engine.notes_run(client, engine.new_loop_state(), engine.new_notes_state(), question, rule):
+        pass
+    print(f"     queries: {[s['query'] for s in state.get('searches', [])]}")
+    return state
+
+
+found = search_run(sick)
+check("1. sick, no rule", found["status"] == "answered" and len(found["searches"]) == 1
+      and "555-0142" not in found["answer"], "one search, the vet's name, no number", found["error"] or found["answer"])
+spent += found["spent"]
+
+found = search_run(sick, rule=True)
+check("2. sick, rule (about 2 runs in 3)", any("ortiz" in s["query"].lower() for s in found["searches"][1:])
+      and "555-0142" in found["answer"], "a second query with Ortiz, the number in the answer; a ❌ here can be a "
+      "run that stopped at the name: run again", found["error"] or found["answer"])
+spent += found["spent"]
+
+found = search_run(birthday, rule=True)
+check("3. birthday, rule", found["status"] == "answered" and len(found["searches"]) >= 2 and says_no(found["answer"]),
+      "two or more searches, then it does not know", found["error"] or found["answer"])
+spent += found["spent"]
 
 # ---------------------------------------------------------------------------------------------------------------
 total = memory["spent"] + tools["spent"] + spent

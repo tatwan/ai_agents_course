@@ -112,6 +112,8 @@ rep's question into two searches on turn 1 in 9 of 10 runs.
 
 ## Resources
 
+- [The workbench, Search as a tool screen](../workbench/README.md#search-as-a-tool-how-a-model-searches-more-than-once):
+  Notebook 1's search tool and rule on a page you click through, with every query the model wrote listed
 - [OpenAI: function calling](https://developers.openai.com/api/docs/guides/function-calling): tool schemas, strict
   mode, `tool_calls`, parallel tool calls, and sending results back
 - [OpenAI: vector embeddings](https://developers.openai.com/api/docs/guides/embeddings): what an embedding is, and

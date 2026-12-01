@@ -21,11 +21,12 @@ If you do not write Python, start with the workbench below: it shows how an agen
 
 ## No Python yet? Start with the workbench
 
-The [workbench](workbench/) is one page in your browser that shows the ideas of Labs 01, 02, 03 and 19: you click
-buttons instead of running code. One side shows what a person using the program sees; the other shows the exact list
-of messages sent to the model on each call, and what came back. Its four screens show that a model keeps nothing
+The [workbench](workbench/) is one page in your browser that shows the ideas of Labs 01, 02, 03, 12, 13 and 19: you
+click buttons instead of running code. One side shows what a person using the program sees; the other shows the exact
+list of messages sent to the model on each call, and what came back. Its six screens show that a model keeps nothing
 between calls, that a model only asks for a tool and our code runs it, the loop that turns those calls into an agent,
-and how a line planted in an email can steer that agent. Follow [the workbench guide](workbench/README.md): it names
+how a line planted in an email can steer that agent, and how a program answers from your own notes by searching them
+first, once by our code or again and again by the model. Follow [the workbench guide](workbench/README.md): it names
 the part of Lab 00 you need, then gives the command that starts the page, `uv run python workbench/app.py`.
 
 ## The labs

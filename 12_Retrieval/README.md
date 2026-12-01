@@ -128,6 +128,9 @@ gave "I don't know" with one note or file in all 11 runs we made of each, and th
 
 ## Resources
 
+- [The workbench, Search the notes screen](../workbench/README.md#search-the-notes-how-a-program-answers-from-your-notes):
+  the ideas of Notebook 1 on a page you click through, with the notes our code found marked inside the message sent
+  to the model
 - [OpenAI: vector embeddings](https://developers.openai.com/api/docs/guides/embeddings): the embedding models, their
   sizes, and why their vectors have length 1.
 - [Chroma: adding data](https://docs.trychroma.com/docs/collections/add-data) and
