@@ -6,6 +6,7 @@ import requests
 from dotenv import dotenv_values
 from google.adk.agents import Agent
 from google.adk.integrations.openai import OpenAIResponsesLlm
+from google.adk.tools import ToolContext
 
 # The model name comes from models.env at the repository folder
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "models.env").exists())
@@ -49,14 +50,24 @@ def get_local_time(city: str) -> dict:
     return {"status": "success", "city": location["name"], "day": now.strftime("%A"), "time": now.strftime("%H:%M")}
 
 
+def save_to_packing_list(item: str, tool_context: ToolContext) -> dict:
+    """Add an item to the user's trip packing list in session state."""
+    items = list(tool_context.state.get("packing_list", []))
+    if item not in items:
+        items.append(item)
+    tool_context.state["packing_list"] = items
+    return {"status": "success", "packing_list": items}
+
+
 root_agent = Agent(
     name="city_buddy",
     model=OpenAIResponsesLlm(model=MODEL),
-    description="Tells the current weather and the local time in any city.",
+    description="Tells the current weather and local time in any city, and keeps a packing list.",
     instruction=(
         "You are a friendly travel buddy. "
-        "Use get_weather for current conditions and get_local_time for the time. "
-        "Never guess either. Keep answers short."
+        "Use get_weather for current conditions, get_local_time for the time, "
+        "and save_to_packing_list when the user wants to remember an item to pack. "
+        "Never guess weather or time. Keep answers short."
     ),
-    tools=[get_weather, get_local_time],
+    tools=[get_weather, get_local_time, save_to_packing_list],
 )
